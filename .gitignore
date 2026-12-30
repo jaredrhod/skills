@@ -1,0 +1,6 @@
+/release-assets/
+.DS_Store
+__pycache__/
+*.pyc
+*_settings.json
+.env

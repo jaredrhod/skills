@@ -1,0 +1,9 @@
+{
+  "_comment": "vault_setup settings. discord_url is an optional community link, mentioned once at handoff as a place to meet people and never as the place to get help (empty leaves it out). agent_folder_default is used only when the person has no preference.",
+  "discord_url": "",
+  "agent_folder_default": "~/my-agent",
+  "record_notes": [],
+  "harness": "claude-code",
+  "skills_root": "",
+  "data_dir": ""
+}

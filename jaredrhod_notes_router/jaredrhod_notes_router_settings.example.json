@@ -1,0 +1,32 @@
+{
+  "notes_root": "REPLACE_ME",
+  "claude_settings": "~/.claude/settings.json",
+  "hook_marker": "notes-router",
+  "killswitch": "REPLACE_ME",
+  "audit_recorder": "",
+  "only_in_dirs": [],
+  "never_in_dirs": [],
+  "know_marker": "(?:(?:^|[.!?,;:-]\\s*)(?:why|what|when|who|which|whose|where)\\b)|(?:\\b(?:remind me|did we|do we|have we|had we|used to|history|background|context|decided?|decision|reason|rationale|know about|tell me about|explain)\\b)",
+  "nudge_template": "",
+  "routes": {
+    "01 - Example Folder": "\\b(example|sample)\\b"
+  },
+  "test_cases": [],
+  "agent": "agent",
+  "house_gloss": "",
+  "house_fires_on": [],
+  "record_notes": [],
+  "_comment": "Copy to jaredrhod_notes_router_settings.json and fill in. routes map YOUR top-level folders to the words that name their subjects; test_cases ([message, [folders]] pairs) prove YOUR routes and gate install \u2014 write them with your routes. nudge_template carries the words the nudge speaks ({where} = the folder index); empty uses a generic line. house_gloss/house_fires_on carry the words YOU say. record_notes: where YOUR record of this install lives; empty is correct on day one. Your filled-in copy stays on your machine. daily_dir is the folder holding your dated notes, which `history` reads to build a subject's timeline; empty searches the whole notes tree. history_aliases maps a subject to its other spellings, so a thing that was renamed still returns its whole life. board is your open-work note, which `catchup` reads for what is still open on a subject; empty skips that section. skip_dirs are extra folders `catchup` never reads for subject notes; hidden folders are always skipped.",
+  "index_names": [
+    "{name}.md",
+    "{folder}.md",
+    "index.md",
+    "README.md"
+  ],
+  "daily_dir": "",
+  "history_aliases": {},
+  "board": "",
+  "skip_dirs": [],
+  "harness": "claude-code",
+  "hooks_file": ""
+}

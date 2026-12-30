@@ -1,0 +1,17 @@
+{
+  "repo_url": "https://github.com/jaredrhod/skills",
+  "branch": "main",
+  "skills_root": "",
+  "data_dir": "",
+  "archive_url": "",
+  "history_window": 200,
+  "backups_kept": 3,
+  "timeout": 120,
+  "house_gloss": "",
+  "house_fires_on": [],
+  "record_notes": "",
+  "_comment": "Copy to jaredrhod_skill_update_settings.json and you are done. repo_url: the skills repository this came from -- if it is already filled in, the publisher stamped it and you need change nothing; if it says REPLACE_ME, put the address there yourself. ~ is expanded by the reader.  skills_root: the folder your agent loads skills from; the shipped default suits most.  data_dir: where the mirror, the backups and the record of what was published live -- empty uses the standard place for application data on your system.  archive_url: only needed when git is not installed AND the repository is not on GitHub, where the address is worked out for you.  history_window: how far back to look when working out which published version your copy is.  backups_kept: how many previous copies of each skill to keep before the oldest is discarded.  record_notes: where YOUR record of this install lives -- incidents, rulings, why a thing was retired. A file path, a URL, or anything an agent can open. No notes application is assumed or required. Empty is correct on day one. Your filled-in copy stays on your machine.",
+  "harness": "claude-code",
+  "hooks_file": "",
+  "refresh_hooks": true
+}

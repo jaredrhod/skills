@@ -1,0 +1,11 @@
+{
+  "_comment": "Copy to jaredrhod_relocate_settings.json and fill in.  not_ours: path fragments marking folders that are somebody else's to edit (another agent's tree, a teammate's checkout) -- reported, never rewritten.  own_roots: home-relative roots the `stale` check watches for dead paths.  record_notes: Where YOUR record of this install lives. A file path, a URL, or anything an agent can open. NO notes application is assumed or required. Empty is correct on day one. Never ships.",
+  "operator_notes": [],
+  "not_ours": [],
+  "own_roots": [
+    ".claude/skills"
+  ],
+  "house_gloss": "",
+  "house_fires_on": [],
+  "record_notes": []
+}

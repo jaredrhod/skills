@@ -1,0 +1,18 @@
+{
+  "skills_root": "~/.claude/skills",
+  "claude_settings": "~/.claude/settings.json",
+  "fire_on": [
+    "compact"
+  ],
+  "hook_marker": "skill-presence",
+  "audit_recorder": "",
+  "hook_output_limit": 10000,
+  "chunk_ceiling": 9000,
+  "primary_note": "",
+  "fence_name": "skill-catalog",
+  "record_notes": "",
+  "_comment": "Where YOUR record of this install lives -- incidents, rulings, why a thing was retired. A file path, a URL, or anything an agent can open: absolute, ~/ , or relative to a notes folder if you keep one. NO notes application is assumed or required. Empty is correct on day one; it fills as you use the skill. Your filled-in copy stays on your machine.",
+  "house_gloss": "",
+  "harness": "claude-code",
+  "hooks_file": ""
+}

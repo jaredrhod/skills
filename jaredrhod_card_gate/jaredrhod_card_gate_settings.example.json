@@ -1,0 +1,22 @@
+{
+  "skills_root": "~/.claude/skills",
+  "claude_settings": "~/.claude/settings.json",
+  "hook_marker": "card-gate",
+  "state_dir": "",
+  "killswitch": "",
+  "audit_recorder": "",
+  "never_gate_tools": [
+    "Skill",
+    "TodoWrite",
+    "ExitPlanMode"
+  ],
+  "only_in_dirs": [],
+  "never_in_dirs": [],
+  "agent": "agent",
+  "card_ttl_turns": 15,
+  "house_fires_on": [],
+  "record_notes": [],
+  "_comment": "record_notes: a list of file paths or URLs where YOUR record of this install lives -- incidents, rulings, why a thing was retired. NO notes application is assumed or required, and empty is correct on day one. house_fires_on: extra kind:value signatures in YOUR OWN words (a business name, a shorthand); the key ships empty and the values you fill stay on your machine. Your filled-in copy of this file never ships.",
+  "harness": "claude-code",
+  "hooks_file": ""
+}

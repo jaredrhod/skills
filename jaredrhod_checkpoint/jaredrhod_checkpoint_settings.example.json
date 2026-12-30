@@ -1,0 +1,46 @@
+{
+  "notes_root": "REPLACE_ME: the folder your notes live in",
+  "data_dir": "REPLACE_ME: where this keeps its marker",
+  "skills_root": "~/.claude/skills",
+  "daily_dir": "REPLACE_ME: your daily-notes folder",
+  "daily_subdir": "",
+  "skip_dirs": [
+    ".trash",
+    ".git",
+    "REPLACE_ME: your archive folder"
+  ],
+  "frontmatter_values": {},
+  "root_index": "",
+  "hub_link_cap": 15,
+  "unit_prefix": "yourprefix_",
+  "outside_roots": [],
+  "aliases": {
+    "yourprefix_example": [
+      "what you actually call it in prose"
+    ]
+  },
+  "_comment": "Copy to jaredrhod_checkpoint_settings.json and fill in. ~ is expanded by the reader.  record_notes: Where YOUR record of this install lives -- incidents, rulings, why a thing was retired. A file path, a URL, or anything an agent can open: absolute, ~/ , or relative to a notes folder if you keep one. NO notes application is assumed or required. Empty is correct on day one; it fills as you use the skill. Your filled-in copy stays on your machine.  frontmatter_values: your notes' frontmatter contract, each field with its legal values (an empty list allows any value); the setup writes it from the notes it plants, and an empty object switches that one audit off.  root_index: the root's index note when it is not named after the folder.  seal_skill / seal_cmd, standard_skill, content_gate: optional house helpers; empty means none and none means silence. relocate_skill: empty means the mover that ships beside this skill.  ok_exit_codes: for a seal runner; 20 from `sweep --scheduled` means drift was found and already raised.",
+  "board": "REPLACE_ME: your open-work note, or delete this key",
+  "board_term_cap": 3,
+  "named_term_cap": 6,
+  "flags_path": "",
+  "stale_roots": [],
+  "seal_stray_roots": [
+    "~/.claude/skills"
+  ],
+  "seal_cmd": "",
+  "seal_list_max": 6,
+  "ok_exit_codes": [
+    0,
+    20
+  ],
+  "content_gate": "",
+  "record_notes": "",
+  "daily_filename": "%Y-%m-%d",
+  "relocate_skill": "",
+  "standard_skill": "",
+  "seal_skill": "",
+  "agent_review": "",
+  "dec_list_max": 5,
+  "decision_words": []
+}
