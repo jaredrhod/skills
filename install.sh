@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-package_sha='67f908a0e29d8549d4d977bb4f525c842e22cd24781b190dcd0e1b3dcff9c94b'
-download_url=${CORE_MEMORY_DOWNLOAD_URL:-'https://github.com/jaredrhod/skills/releases/download/core-memory-be6b54e0dd68/core-memory.zip'}
+package_sha='d17bbf9c17340ca3fa043ae3497d5a91e24b550a1436fef0bece36414b099831'
+download_url=${CORE_MEMORY_DOWNLOAD_URL:-'https://github.com/jaredrhod/skills/releases/download/core-memory-eb1e287fc3c7/core-memory.zip'}
 download_root=${CORE_MEMORY_DOWNLOAD_ROOT:-"${HOME:-}/.local/share/core-memory/downloads"}
 work=''
 lock=''

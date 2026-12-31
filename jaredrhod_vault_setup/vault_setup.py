@@ -179,6 +179,76 @@ def _frontmatter_contract(notes, skip_dirs):
             "type": sorted(seen["type"] | {"index", "reference", "guide", "plan", "log"})}
 
 
+# The subfolder layouts a daily folder is read for, flat first. Each is a strftime pattern the
+# checkpoint accepts as `daily_subdir`, with `/` between folder levels.
+DAILY_SUBDIR_PATTERNS = ("", "%m - %B %Y", "%Y/%m", "%Y-%m", "%Y", "%Y/%m - %B", "%Y/%B", "%B %Y")
+
+
+def _files_under(folder):
+    """Every file below `folder` that can be looked at, in path order. A refusal from the
+    walk ends the walk with what it has, and a name the system refuses to look at is left
+    out: what cannot be read decides nothing, and it is never a reason to stop."""
+    paths, found = [], []
+    try:
+        for path in folder.rglob("*"):
+            paths.append(path)
+    except OSError:
+        pass
+    for path in sorted(paths):
+        try:
+            if path.is_file():
+                found.append(path)
+        except OSError:
+            pass
+    return found
+
+
+def _daily_subdir(daily, filename, skip_dirs):
+    """The checkpoint's `daily_subdir`, read off the dated notes that are actually there, and
+    beside it the layout the older notes show when the newest one sits loose.
+
+    THE NEWEST DATED NOTE DECIDES. A dated note is a file whose name carries an ISO date and
+    is exactly the name the checkpoint gives that day's note, so a meeting note or a plan
+    that merely starts with a date is never taken for one. The folder that note sits in,
+    below the daily folder, is compared PART BY PART with what each known layout gives for
+    its date -- never as a string with separators in it, so the answer is the same on every
+    operating system. Two notes of the newest date: the one in the deeper folder decides,
+    because a note inside a dated folder shows a layout and a loose one beside it does not.
+
+    No daily folder, no dated note, or a folder no known layout gives, all yield the empty
+    pattern, which is the flat default. Notes in a hidden folder or a skipped one are not
+    read.
+
+    THE SECOND VALUE IS FOR SAYING, NEVER FOR DECIDING. When the newest note sits directly
+    in the daily folder while an older one sits in a folder a known layout gives for its own
+    date, that layout comes back beside the empty pattern, so the caller can name it. It is
+    empty in every other case."""
+    skips = set(skip_dirs or [])
+    dated = []
+    for path in _files_under(daily):
+        parts = path.relative_to(daily).parts[:-1]
+        found = re.search(r"\d{4}-\d{2}-\d{2}", path.name)
+        if not found or any(p.startswith(".") or p in skips for p in parts):
+            continue
+        try:
+            day = time.strptime(found.group(0), "%Y-%m-%d")
+            name = time.strftime(filename, day)
+        except ValueError:
+            continue
+        if name + ("" if os.path.splitext(name)[1] else ".md") != path.name:
+            continue
+        dated.append((day[:3], len(parts), parts, day))
+    dated.sort(key=lambda note: note[:3], reverse=True)
+
+    def layout(note):
+        return next((pattern for pattern in DAILY_SUBDIR_PATTERNS
+                     if tuple(p for p in time.strftime(pattern, note[3]).split("/") if p) == note[2]), None)
+    newest = layout(dated[0]) if dated else None
+    if newest != "":
+        return newest or "", ""
+    return "", next((shown for shown in map(layout, dated[1:]) if shown), "")
+
+
 def configure_core(agent_dir, notes_dir):
     agent, notes = Path(agent_dir).expanduser().resolve(), Path(notes_dir).expanduser().resolve()
     if not agent.is_dir() or not notes.is_dir() or not (agent / BOOT_NAME).is_file():
@@ -236,6 +306,19 @@ def configure_core(agent_dir, notes_dir):
             if fresh:
                 cfg["skip_dirs"] = [p.name for p in notes.iterdir() if p.is_dir() and p.name.split(" - ", 1)[-1].casefold() == "archive"] + [".git", ".trash"]
                 cfg["seal_stray_roots"] = [str(root)]
+            # THE DAILY-NOTE LAYOUT IS READ, NEVER ASSUMED. An empty `daily_subdir` is the
+            # default nobody chose, so on every run it takes the layout the newest dated note
+            # shows: a first run over notes kept in monthly folders, and a later run over a
+            # settings file still holding the empty default. A pattern somebody saved is
+            # theirs and is kept as written, whatever the notes show.
+            if not cfg.get("daily_subdir"):
+                cfg["daily_subdir"], older = _daily_subdir(notes / os.path.expanduser(str(cfg.get("daily_dir") or "")),
+                                                           str(cfg.get("daily_filename") or "%Y-%m-%d"), cfg.get("skip_dirs"))
+                if cfg["daily_subdir"]:
+                    _say("Daily notes sit in dated subfolders, so the checkpoint's daily_subdir is set to match: " + cfg["daily_subdir"])
+                elif older:
+                    _say("The newest daily note sits directly in the daily folder, so the checkpoint's daily_subdir is left empty. "
+                         "Older daily notes sit in dated subfolders: if the loose note is a stray, set daily_subdir to " + older)
             # THE CONTRACT IS WRITTEN, NEVER ASKED FOR. Only when the person has none yet: a
             # contract somebody edited by hand is theirs and is kept as written -- and a saved
             # EMPTY one is a decision too (that audit switched off), so only a fresh settings
@@ -1560,7 +1643,7 @@ def _t_run(box, *args):
     # Standing in the throwaway home too: the survey reads the current folder, and a suite run from
     # somebody's real agent folder must not see what is really there.
     r = subprocess.run([sys.executable, str(Path(__file__).resolve())] + list(args),
-                       capture_output=True, text=True, env=env, timeout=90, cwd=str(home))
+                       capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=90, cwd=str(home))
     return r.returncode, r.stdout, r.stderr
 
 
@@ -2042,6 +2125,201 @@ def run_tests() -> int:
         assert code == 0, out + err
         fresh = json.loads((skills / "jaredrhod_checkpoint" / "jaredrhod_checkpoint_settings.json").read_text(encoding="utf-8"))
         assert not fresh.get("frontmatter_values"), "a vault with no frontmatter must not get an invented contract"
+
+    def _planted(box):
+        """The core skills as a download lays them out, an agent folder, and a vault whose
+        daily folder holds only its template: (the checkpoint's settings file, agent, daily)."""
+        home = Path(box) / "home"
+        skills = home / ".claude" / "skills"
+        product = Path(__file__).resolve().parent.parent
+        for name, _d in CORE_SKILLS:
+            (skills / name).mkdir(parents=True, exist_ok=True)
+            (skills / name / "SKILL.md").write_text("x", encoding="utf-8")
+            example = product / name / (name + "_settings.example.json")
+            assert example.is_file(), "the sibling example is beside this program in every download: " + str(example)
+            shutil.copy2(example, skills / name)
+            if name.endswith("checkpoint"):
+                for extra in ("checkpoint.py", "notes_rules.py"):
+                    shutil.copy2(product / name / extra, skills / name / extra)
+        agent = home / "agent"
+        agent.mkdir()
+        (agent / "CLAUDE.md").write_text("# boot\n", encoding="utf-8")
+        daily = home / "notes" / "01 - Daily Notes"
+        daily.mkdir(parents=True)
+        (daily / "Daily Note Template.md").write_text("# {{date_long}}\n", encoding="utf-8")
+        return skills / "jaredrhod_checkpoint" / "jaredrhod_checkpoint_settings.json", agent, daily
+
+    def _configured(box, saved, agent, daily):
+        code, out, err = _t_run(box, "--harness", "claude-code", "configure-core", str(agent), str(daily.parent))
+        assert code == 0, out + err
+        return json.loads(saved.read_text(encoding="utf-8")), out
+
+    def _dated(folder, day, tail=".md"):
+        folder.mkdir(parents=True, exist_ok=True)
+        note = folder / (time.strftime("%Y-%m-%d", day) + tail)
+        note.write_text("# a day\n", encoding="utf-8")
+        return note
+
+    @case("configure-core gives a vault that keeps its daily notes in monthly folders the daily_subdir that finds them")
+    def _(box):
+        saved, agent, daily = _planted(box)
+        today, earlier = time.localtime(), time.localtime(time.time() - 40 * 86400)
+        _dated(daily / time.strftime("%m - %B %Y", earlier), earlier)
+        note = _dated(daily / time.strftime("%m - %B %Y", today), today)
+        written, out = _configured(box, saved, agent, daily)
+        assert written["daily_subdir"] == "%m - %B %Y", "monthly folders must not be configured as flat: " + repr(written["daily_subdir"])
+        assert "%m - %B %Y" in out, "the person is told what was read off their notes: " + out
+        spec = importlib.util.spec_from_file_location("planted_checkpoint", saved.parent / "checkpoint.py")
+        checkpoint = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(checkpoint)
+        looked = checkpoint.daily_note_path(written)
+        assert looked.is_file() and os.path.samefile(str(looked), str(note)), "the checkpoint, given these settings, looks where today's note is: " + str(looked)
+        assert sorted(p.name for p in daily.iterdir() if p.is_file()) == ["Daily Note Template.md"], "nothing is created beside the real notes"
+
+    @case("configure-core leaves daily_subdir empty when the daily notes sit flat")
+    def _(box):
+        saved, agent, daily = _planted(box)
+        _dated(daily, time.localtime(time.time() - 40 * 86400))
+        _dated(daily, time.localtime())
+        written, out = _configured(box, saved, agent, daily)
+        assert written["daily_subdir"] == "", "flat notes need no pattern: " + repr(written["daily_subdir"])
+        assert "daily_subdir" not in out, "nothing was read off the notes, so nothing is announced: " + out
+
+    @case("configure-core leaves daily_subdir empty on a vault with no dated note, as a new install has it")
+    def _(box):
+        saved, agent, daily = _planted(box)
+        written, out = _configured(box, saved, agent, daily)
+        assert written["daily_subdir"] == "" and written["daily_dir"] == daily.name, written
+        assert "daily_subdir" not in out, "a new install says nothing about a layout it did not find: " + out
+        assert list(written).index("daily_subdir") == list(written).index("daily_dir") + 1, "the key stays where the shipped example has it"
+
+    @case("a daily_subdir somebody set by hand survives configure-core, whatever the notes show")
+    def _(box):
+        saved, agent, daily = _planted(box)
+        today = time.localtime()
+        _dated(daily / time.strftime("%m - %B %Y", today), today)
+        written, _out = _configured(box, saved, agent, daily)
+        written["daily_subdir"] = "%Y/%m"
+        saved.write_text(json.dumps(written), encoding="utf-8")
+        again, out = _configured(box, saved, agent, daily)
+        assert again["daily_subdir"] == "%Y/%m", "a person's own pattern was overwritten: " + repr(again["daily_subdir"])
+        assert "daily_subdir" not in out, "nothing was changed, so nothing is announced: " + out
+
+    @case("an empty daily_subdir left by an earlier run is repaired on the next run over monthly folders")
+    def _(box):
+        saved, agent, daily = _planted(box)
+        today = time.localtime()
+        _dated(daily / time.strftime("%m - %B %Y", today), today)
+        saved.write_text(json.dumps(dict(json.loads((saved.parent / "jaredrhod_checkpoint_settings.example.json").read_text(encoding="utf-8")),
+                                         notes_root=str(daily.parent), daily_dir=daily.name, daily_subdir="", board="Mine.md")), encoding="utf-8")
+        repaired, out = _configured(box, saved, agent, daily)
+        assert repaired["daily_subdir"] == "%m - %B %Y", "an empty default over monthly folders must be repaired: " + repr(repaired["daily_subdir"])
+        assert repaired["board"] == "Mine.md", "the repair changes that one value and keeps what the person set"
+        assert "%m - %B %Y" in out, out
+        again, out = _configured(box, saved, agent, daily)
+        assert again == repaired and "daily_subdir" not in out, "a repaired file is left alone by the run after it"
+
+    @case("only a daily note decides the layout: the newest one, compared folder by folder")
+    def _(box):
+        daily = Path(box) / "daily"
+        now = time.time()
+        earlier, today, later = time.localtime(now - 40 * 86400), time.localtime(now), time.localtime(now + 40 * 86400)
+        assert _daily_subdir(daily, "%Y-%m-%d", []) == ("", ""), "a daily folder that is not there yields the flat default"
+        _dated(daily, earlier)
+        assert _daily_subdir(daily, "%Y-%m-%d", []) == ("", "")
+        _dated(daily / time.strftime("%Y", today) / time.strftime("%m", today), today)
+        assert _daily_subdir(daily, "%Y-%m-%d", []) == ("%Y/%m", ""), "the newest note decides, and a two-level folder is matched part by part"
+        _dated(daily, today)
+        assert _daily_subdir(daily, "%Y-%m-%d", []) == ("%Y/%m", ""), "two notes of the newest date: the one inside a dated folder decides"
+        _dated(daily / time.strftime("%Y", later), later, " Plan.md")
+        _dated(daily / ".trash", later)
+        _dated(daily / "Kept Aside", later)
+        assert _daily_subdir(daily, "%Y-%m-%d", ["Kept Aside"]) == ("%Y/%m", ""), "a file that only starts with a date, a hidden folder and a skipped folder decide nothing"
+        assert _daily_subdir(daily, "%Y-%m-%d", []) == ("", ""), "a folder no known layout gives yields the flat default, never a guess, and names nothing"
+        assert _daily_subdir(daily, "%Y-%m-%d Plan", []) == ("%Y", ""), "the name that counts is the one the checkpoint is set to look for"
+        for pattern in DAILY_SUBDIR_PATTERNS:
+            other = Path(box) / ("layout-" + str(DAILY_SUBDIR_PATTERNS.index(pattern)))
+            _dated(other.joinpath(*[p for p in time.strftime(pattern, today).split("/") if p]), today)
+            assert _daily_subdir(other, "%Y-%m-%d", []) == (pattern, ""), "every known layout is read back as itself: " + pattern
+
+    @case("of two notes for the newest day, the one in the deeper folder decides, whatever the folders are called")
+    def _(box):
+        daily, today = Path(box) / "daily", time.localtime()
+        _dated(daily / "Zeta", today)
+        _dated(daily / time.strftime("%Y", today) / time.strftime("%m", today), today)
+        assert _daily_subdir(daily, "%Y-%m-%d", []) == ("%Y/%m", ""), "a shallower folder decided a tie: " + repr(_daily_subdir(daily, "%Y-%m-%d", []))
+
+    @case("a layout is tried for the note's own date, on any day of the year")
+    def _(box):
+        far = time.localtime(time.time() - 400 * 86400)
+        for pattern in DAILY_SUBDIR_PATTERNS[1:]:
+            daily = Path(box) / ("far-" + str(DAILY_SUBDIR_PATTERNS.index(pattern)))
+            _dated(daily.joinpath(*time.strftime(pattern, far).split("/")), far)
+            assert _daily_subdir(daily, "%Y-%m-%d", []) == (pattern, ""), "a note from another month and year is not read by its own date: " + pattern
+
+    @case("the layout older notes show is named only when the newest note sits loose")
+    def _(box):
+        now = time.time()
+        earlier, today, later = time.localtime(now - 40 * 86400), time.localtime(now), time.localtime(now + 40 * 86400)
+        latest, daily = time.localtime(now + 80 * 86400), Path(box) / "daily"
+        _dated(daily, earlier)
+        _dated(daily, today)
+        assert _daily_subdir(daily, "%Y-%m-%d", []) == ("", ""), "notes that all sit loose name nothing"
+        _dated(daily / time.strftime("%m - %B %Y", earlier), earlier)
+        assert _daily_subdir(daily, "%Y-%m-%d", []) == ("", "%m - %B %Y"), "a loose newest note beside monthly folders: empty, and the monthly layout named"
+        _dated(daily / "Trips", later)
+        assert _daily_subdir(daily, "%Y-%m-%d", []) == ("", ""), "a newest note in a folder no layout gives names nothing"
+        _dated(daily / time.strftime("%m - %B %Y", latest), latest)
+        assert _daily_subdir(daily, "%Y-%m-%d", []) == ("%m - %B %Y", ""), "a newest note in a known layout decides, and nothing else is named"
+
+    @case("configure-core says so, and leaves daily_subdir empty, when the newest daily note sits loose beside monthly folders")
+    def _(box):
+        saved, agent, daily = _planted(box)
+        earlier = time.localtime(time.time() - 40 * 86400)
+        _dated(daily / time.strftime("%m - %B %Y", earlier), earlier)
+        _dated(daily, time.localtime())
+        written, out = _configured(box, saved, agent, daily)
+        said = [line for line in out.splitlines() if "daily_subdir" in line]
+        assert written["daily_subdir"] == "", "the newest note decides, and it sits loose: " + repr(written["daily_subdir"])
+        assert len(said) == 1 and "left empty" in said[0] and said[0].endswith("%m - %B %Y"), "one line names the layout the older notes show: " + out
+
+    @case("a note the system will not let the setup look at decides nothing, and the rest are still read")
+    def _(box):
+        from unittest.mock import patch
+        daily, now = Path(box) / "daily", time.time()
+        today, later = time.localtime(now), time.localtime(now + 40 * 86400)
+        _dated(daily / time.strftime("%m - %B %Y", today), today)
+        _dated(daily / "1 Sealed", later)
+        can_look = Path.is_file
+
+        def refusing(self):
+            if "1 Sealed" in self.parts:
+                raise PermissionError("this folder cannot be entered")
+            return can_look(self)
+        with patch.object(Path, "is_file", refusing):
+            assert _daily_subdir(daily, "%Y-%m-%d", []) == ("%m - %B %Y", ""), "a refused note decided the layout"
+
+    @case("a walk the system cuts short is read as far as it got, never ended in an error")
+    def _(box):
+        from unittest.mock import patch
+        daily, today = Path(box) / "daily", time.localtime()
+        note = _dated(daily / time.strftime("%m - %B %Y", today), today)
+
+        def cut_short(self, pattern):
+            yield note
+            raise PermissionError("this folder cannot be walked")
+        with patch.object(Path, "rglob", cut_short):
+            assert _daily_subdir(daily, "%Y-%m-%d", []) == ("%m - %B %Y", ""), "what the walk reached before it was refused is not used"
+
+    @case("the setup reads the same daily-note layouts the checkpoint names")
+    def _(box):
+        sibling = Path(__file__).resolve().parent.parent / "jaredrhod_checkpoint" / "checkpoint.py"
+        assert sibling.is_file(), "the checkpoint is beside this program in every download: " + str(sibling)
+        spec = importlib.util.spec_from_file_location("sibling_checkpoint", sibling)
+        checkpoint = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(checkpoint)
+        theirs = getattr(checkpoint, "DAILY_SUBDIR_PATTERNS", None)
+        assert theirs == DAILY_SUBDIR_PATTERNS, "the checkpoint beside this skill names other layouts: " + repr(theirs)
 
     @case("only this account's Obsidian counts as running")
     def _(box):

@@ -1270,6 +1270,103 @@ def daily_note_path(cfg):
     return d / name
 
 
+# The subfolder layouts a daily note found in the wrong place is compared against, flat
+# first. Each is a `daily_subdir` value, with `/` between folder levels.
+DAILY_SUBDIR_PATTERNS = ("", "%m - %B %Y", "%Y/%m", "%Y-%m", "%Y", "%Y/%m - %B", "%Y/%B", "%B %Y")
+
+
+def _files_under(folder):
+    """Every file below `folder` that can be looked at, in path order. A refusal from the
+    walk ends the walk with what it has, and a name the system refuses to look at is left
+    out: what cannot be read is not the note, and it is never a reason to stop."""
+    paths, found = [], []
+    try:
+        for p in folder.rglob("*"):
+            paths.append(p)
+    except OSError:
+        pass
+    for p in sorted(paths):
+        try:
+            if p.is_file():
+                found.append(p)
+        except OSError:
+            pass
+    return found
+
+
+def daily_note_elsewhere(cfg, dn):
+    """Where today's note really is when nothing is at `dn`, the place the settings point:
+    (its path, the `daily_subdir` value that leads there). The value is None when no known
+    layout gives that folder. Returns None when no file of that name sits anywhere under the
+    daily folder, outside hidden and skipped folders.
+
+    The folder is compared PART BY PART with what each layout gives for today, never as a
+    string with separators in it, so the answer is the same on every operating system."""
+    root = notes_dir(cfg)
+    base = root / os.path.expanduser(val(cfg, "daily_dir", ""))
+    now = datetime.now()
+    # A `daily_filename` may carry a folder of its own. That tail of a note's folder belongs
+    # to the name, so only what is above it is compared with the layouts.
+    inner = Path(now.strftime(val(cfg, "daily_filename", "%Y-%m-%d"))).parts[:-1]
+    hits = []
+    for p in _files_under(base):
+        parts = p.relative_to(base).parts[:-1]
+        if p.name != dn.name or any(x.startswith(".") for x in parts):
+            continue
+        try:
+            if skipped(cfg, str(p.relative_to(root))):
+                continue
+        except ValueError:
+            pass                          # a daily folder outside the notes root has no skip list
+        outer = parts[:len(parts) - len(inner)] if parts[len(parts) - len(inner):] == inner else None
+        hits.append((p, next((s for s in DAILY_SUBDIR_PATTERNS
+                              if tuple(x for x in now.strftime(s).split("/") if x) == outer), None)))
+    # A copy some layout explains is reported ahead of one nothing explains.
+    hits.sort(key=lambda hit: hit[1] is None)
+    return hits[0] if hits else None
+
+
+def daily_note_misplaced(cfg, dn):
+    """What to say when today's note exists, but not at `dn`: (its path, the lines that name
+    the setting to change), or None when it is nowhere under the daily folder.
+
+    THIS CASE NEVER SAYS TO CREATE THE NOTE. A note made at `dn` would begin a second set of
+    daily notes beside the real one, so the lines name the real note and the setting that
+    does not match it. Which of the two is in the wrong place is not decided here: when the
+    other daily notes are laid out like this one the setting is wrong, and when they are
+    where the settings point the note is. Saying is all this does: settings are read here
+    and never written."""
+    hit = daily_note_elsewhere(cfg, dn)
+    if not hit:
+        return None
+    where, pattern = hit
+    has = "`daily_subdir` is {} and does not match where this daily note lives".format(
+        json.dumps(cfg.get("daily_subdir", "")))
+    if pattern is None:
+        lines = [has + ", and no layout this program",
+                 "knows leads to that folder. If your other daily notes are laid out the same way, the",
+                 "settings are what is wrong: set `daily_dir` and `daily_subdir` so they lead there, in",
+                 "{}, then run this again.".format(settings_path())]
+    else:
+        lines = [has + "; {} does.".format(json.dumps(pattern) if pattern else "an empty value"),
+                 "If your other daily notes are laid out the same way, the setting is what is wrong: set it in",
+                 "{}, then run this again.".format(settings_path())]
+    return where, lines + ["If they are where the settings point and this one note is the stray, move it there.",
+                           "Either way do NOT make a second note for today: that begins a second set of daily",
+                           "notes beside the real one."]
+
+
+def daily_note_owed(cfg, dn):
+    """What `owed` says about today's daily note."""
+    if dn.exists():
+        return "exists, add this stretch of work to it"
+    moved = daily_note_misplaced(cfg, dn)
+    if moved:
+        return "\n      ".join(["EXISTS at {}, NOT at {} where the settings point.".format(moved[0], dn)]
+                               + moved[1] + ["Add this stretch of work to the note that is there."])
+    return "DOES NOT EXIST at {} -- create it from the template".format(dn)
+
+
 # ------------------------------------------------------------------ the open-work board
 
 def board_path(cfg):
@@ -1830,9 +1927,7 @@ def cmd_owed(cfg):
         elif seals_early:
             print(" 0. {} SEAL(S) NEED THE OWNER'S BLESS: {}".format(
                 len(seals_early), ", ".join(n for n, _w, _f in seals_early)))
-        print(" 1. TODAY'S DAILY NOTE: {}".format(
-            "exists, add this stretch of work to it" if dn_e.exists()
-            else "DOES NOT EXIST at {} -- create it from the template".format(dn_e)))
+        print(" 1. TODAY'S DAILY NOTE: {}".format(daily_note_owed(cfg, dn_e)))
         print_board(cfg, [], out_ch)
         return 0
 
@@ -1860,9 +1955,7 @@ def cmd_owed(cfg):
     elif drifted_early:
         print(" 0. {} SEAL(S) NEED THE OWNER'S BLESS: {}".format(
             len(drifted_early), ", ".join(n for n, _w, _f in drifted_early)))
-    print(" 1. TODAY'S DAILY NOTE: {}".format(
-        "exists, add this stretch of work to it" if dn.exists()
-        else "DOES NOT EXIST at {} -- create it from the template".format(dn)))
+    print(" 1. TODAY'S DAILY NOTE: {}".format(daily_note_owed(cfg, dn)))
     print(" 2. Every note above: does it still match reality after everything that followed it?")
 
     ref, hubs = neighbourhood(cfg, [r for _, r in rows])
@@ -1990,10 +2083,17 @@ def cmd_verify(cfg):
     ok = True
     soft = 0          # checks that could not run: never a pass, never a wedge
     if not dn.exists():
-        print("FAIL  today's daily note does not exist: {}".format(dn))
-        if not val(cfg, "daily_dir"):
-            print("      (`daily_dir` is not set, so the note is expected at the notes "
-                  "root -- set it if your dailies live elsewhere)")
+        moved = daily_note_misplaced(cfg, dn)
+        if moved:
+            print("FAIL  today's daily note is not where the settings point: {}".format(dn))
+            print("      It exists at {}".format(moved[0]))
+            for line in moved[1]:
+                print("      " + line)
+        else:
+            print("FAIL  today's daily note does not exist: {}".format(dn))
+            if not val(cfg, "daily_dir"):
+                print("      (`daily_dir` is not set, so the note is expected at the notes "
+                      "root -- set it if your dailies live elsewhere)")
         ok = False
     elif dn.stat().st_mtime <= since:
         print("FAIL  today's daily note was NOT updated in this window. A checkpoint that does not"
@@ -2826,6 +2926,174 @@ def _suite_daily_name():
     return bad
 
 
+def _suite_daily_layout():
+    """A daily note that exists where the settings do not point is NAMED, with the setting
+    that would find it, and is never answered with advice to create one. The real verbs are
+    run as a downloader runs them: the check still refuses, the settings file is left byte
+    for byte as it was, and a note that is nowhere keeps the wording it has without this."""
+    import shutil
+    import subprocess as _sp
+    import tempfile
+    from unittest.mock import patch
+    bad = 0
+    box = Path(tempfile.mkdtemp(prefix="ckpt-layout-"))
+    try:
+        notes, live = box / "notes", box / "live"
+        daily = notes / "daily"
+        daily.mkdir(parents=True)
+        live.mkdir()
+        (notes / "One.md").write_text("---\nstatus: active\n---\n# One\n", encoding="utf-8")
+        now = datetime.now()
+        name = now.strftime("%Y-%m-%d") + ".md"
+        monthly = daily / now.strftime("%m - %B %Y") / name
+        base = {"notes_root": str(notes), "skills_root": str(box / "skills"),
+                "data_dir": str(box / "state"), "daily_dir": "daily", "daily_subdir": "",
+                "board": "", "flags_path": "", "seal_skill": "", "seal_cmd": "",
+                "standard_skill": "", "content_gate": "", "relocate_skill": "", "outside_roots": []}
+        saved = live / "jaredrhod_checkpoint_settings.json"
+        env = dict(os.environ, SKILL_LIVE_DIR=str(live), PYTHONDONTWRITEBYTECODE="1")
+        untouched = [True]
+
+        def run(verb, **change):
+            saved.write_text(json.dumps(dict(base, **change)), encoding="utf-8")
+            before = saved.read_bytes()
+            # The program writes UTF-8 whatever the machine's own encoding is, and these cases
+            # look for paths in what it wrote, so it is read back as UTF-8.
+            r = _sp.run([sys.executable, str(HERE / "checkpoint.py"), verb], env=env,
+                        capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+            untouched[0] = untouched[0] and saved.read_bytes() == before
+            return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+        def put(path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("# today\n\n## Index\n- one\n\n## Session 1 - 9:00 AM: work\n\nDone.\n",
+                            encoding="utf-8")
+            return path
+
+        flat = daily / name
+        folder = daily / "0 Folder" / name
+        folder.mkdir(parents=True)
+        as_folder = daily_note_elsewhere(base, flat)
+        folder.rmdir()
+        _rc, owed_none = run("owed")
+        rc_none, verify_none = run("verify")
+        put(daily / ".attic" / name)
+        _rc, owed_hidden = run("owed")
+        put(monthly)
+        _rc, owed_month = run("owed")
+        rc_month, verify_month = run("verify")
+        made = flat.exists()
+        rc_set, verify_set = run("verify", daily_subdir="%m - %B %Y")
+        elsewhere = daily_note_elsewhere(base, flat)
+        # THE REFUSAL IS INJECTED, so it is proven on a system where no folder can be made
+        # unreadable: one stand-in refuses to look at anything inside a folder, the other
+        # walks as far as the monthly note and is then refused.
+        sealed = put(daily / "1 Sealed" / name)
+        can_look = Path.is_file
+
+        def refusing(self):
+            if "1 Sealed" in self.parts:
+                raise PermissionError("this folder cannot be entered")
+            return can_look(self)
+
+        def cut_short(self, pattern):
+            yield monthly
+            raise PermissionError("this folder cannot be walked")
+
+        def looked(method, stand_in):
+            try:
+                with patch.object(Path, method, stand_in):
+                    return daily_note_elsewhere(base, flat)
+            except OSError as e:
+                return e
+        past_refused, past_walk = looked("is_file", refusing), looked("rglob", cut_short)
+        only_refused = looked("is_file", lambda self: refusing(self) if self != monthly else False)
+        sealed.unlink()
+        deep = put(daily / now.strftime("%Y") / now.strftime("%m") / name)
+        monthly.unlink()
+        two_level = daily_note_elsewhere(base, flat)
+        odd = put(daily / "0 Journal" / name)
+        both = daily_note_elsewhere(base, flat)
+        deep.unlink()
+        rc_odd, verify_odd = run("verify")
+        kept_aside = daily_note_elsewhere(dict(base, skip_dirs=["0 Journal"]), flat)
+        odd.unlink()
+        put(flat)
+        _rc, verify_flat = run("verify", daily_subdir="%Y/%m")
+        own_folder = dict(base, daily_filename="%Y/%Y-%m-%d")
+        named = daily_note_misplaced(own_folder, daily_note_path(own_folder))
+        # A window in which no note changed and work happened outside the notes: the notes are
+        # dated before the mark, and one watched file after it.
+        flat.unlink()
+        put(monthly)
+        outside = put(box / "watched.txt")
+        mark = time.time() - 1800
+        for p in notes.rglob("*.md"):
+            os.utime(str(p), (mark - 1800, mark - 1800))
+        (box / "state-quiet").mkdir()
+        (box / "state-quiet" / "last-checkpoint.json").write_text(json.dumps({"at": mark}), encoding="utf-8")
+        _rc, owed_quiet = run("owed", data_dir=str(box / "state-quiet"),
+                              outside_roots=[{"path": str(outside), "kind": "file", "label": "file"}])
+        wanted = json.dumps("%m - %B %Y") + " does"
+        cases = [
+            (" 1. TODAY'S DAILY NOTE: DOES NOT EXIST at {} -- create it from the template".format(flat) in owed_none,
+             "a note that is nowhere keeps `owed`'s wording, word for word"),
+            (rc_none == 1 and "FAIL  today's daily note does not exist: {}".format(flat) in verify_none
+             and "where the settings point" not in verify_none,
+             "a note that is nowhere keeps `verify`'s wording, word for word"),
+            ("DOES NOT EXIST at {} -- create it from the template".format(flat) in owed_hidden,
+             "a copy inside a hidden folder is not the note"),
+            (str(monthly) in owed_month and wanted in owed_month and "`daily_subdir`" in owed_month,
+             "`owed` names where the note really is and the `daily_subdir` that finds it"),
+            ("from the template" not in owed_month and "DOES NOT EXIST" not in owed_month
+             and "do NOT make a second note" in owed_month,
+             "`owed` does not say to create a note that already exists"),
+            (rc_month == 1 and "FAIL  today's daily note is not where the settings point: {}".format(flat) in verify_month
+             and "VERIFIED" not in verify_month,
+             "`verify` still refuses: a note in the wrong place is a finding, never a pass"),
+            (str(monthly) in verify_month and wanted in verify_month and "`daily_subdir`" in verify_month,
+             "`verify` names where the note really is and the `daily_subdir` that finds it"),
+            ("from the template" not in verify_month and "does not exist" not in verify_month,
+             "`verify` does not call a note that exists missing"),
+            (not made and untouched[0],
+             "no verb creates a note or writes the settings file"),
+            (rc_set == 0 and "ok    today's daily note was written in this window" in verify_set
+             and "VERIFIED" in verify_set,
+             "the value it names, once set by a person, is the one that finds the note, and the window verifies"),
+            (elsewhere == (monthly, "%m - %B %Y"), "the monthly layout is recognised"),
+            (two_level == (deep, "%Y/%m"), "a two-level layout is matched part by part"),
+            (both == (deep, "%Y/%m"),
+             "a copy some layout explains is reported ahead of one nothing explains"),
+            (rc_odd == 1 and str(odd) in verify_odd and "no layout this program" in verify_odd
+             and "`daily_dir` and `daily_subdir`" in verify_odd and '" does.' not in verify_odd
+             and "an empty value does" not in verify_odd and "from the template" not in verify_odd,
+             "a folder no known layout gives is still named, with no value invented for it"),
+            (kept_aside is None, "a copy inside a skipped folder is not the note"),
+            (as_folder is None, "a folder carrying today's file name is not the note"),
+            (past_refused == (monthly, "%m - %B %Y") and only_refused is None,
+             "a file the system will not let it look at is not the note, and the rest are still read"),
+            (past_walk == (monthly, "%m - %B %Y"),
+             "a walk the system cuts short ends with what it has, never in an error"),
+            (bool(named) and named[0] == flat and "no layout this program" in " ".join(named[1])
+             and "an empty value does" not in " ".join(named[1]),
+             "a file name that carries a folder is never told an empty `daily_subdir` would match"),
+            (str(flat) in verify_flat and "an empty value does" in verify_flat,
+             "a note sitting flat under a pattern that expects a subfolder is told so"),
+            ("NO NOTES CHANGED" in owed_quiet and str(monthly) in owed_quiet and wanted in owed_quiet
+             and "from the template" not in owed_quiet,
+             "a window with no changed note gets the same answer from `owed`"),
+        ]
+        for ok, why in cases:
+            if ok:
+                print("  ok    daily layout, " + why)
+            else:
+                bad += 1
+                print("  FAIL  daily layout, " + why)
+    finally:
+        shutil.rmtree(box, ignore_errors=True)
+    return bad
+
+
 def _suite_atomic_writers():
     import tempfile
     import threading
@@ -3131,7 +3399,7 @@ def _suite_sweep():
 def cmd_test(cfg) -> int:
     _RAN[0] = 0
     bad = (_suite_needs() + _suite_blocks() + _suite_added() + _suite_decisions() + _suite_open_lists()
-           + _suite_wrong_board() + _suite_daily_name() + _suite_atomic_writers()
+           + _suite_wrong_board() + _suite_daily_name() + _suite_daily_layout() + _suite_atomic_writers()
            + _suite_rules() + _suite_helpers() + _suite_sweep())
     # Derive the total from the cases that ran.
     total = _RAN[0]

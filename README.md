@@ -60,13 +60,13 @@ Open Terminal on a Mac, or PowerShell on Windows, and paste the command for your
 Mac:
 
 ```sh
-(set -e; coreMemoryInstaller=$(mktemp); trap 'rm -f "$coreMemoryInstaller"' EXIT; curl --fail --location --proto '=https' --proto-redir '=https' https://github.com/jaredrhod/skills/releases/download/core-memory-be6b54e0dd68/install.sh -o "$coreMemoryInstaller"; [ "$(shasum -a 256 "$coreMemoryInstaller" | awk '{print $1}')" = 4868f78828cfdd9c2e2a5c511728a6d310d108c1779cbbc41469038f31832753 ] || { echo "Installer checksum mismatch; nothing was run." >&2; exit 1; }; /bin/sh "$coreMemoryInstaller")
+(set -e; coreMemoryInstaller=$(mktemp); trap 'rm -f "$coreMemoryInstaller"' EXIT; curl --fail --location --proto '=https' --proto-redir '=https' https://github.com/jaredrhod/skills/releases/download/core-memory-eb1e287fc3c7/install.sh -o "$coreMemoryInstaller"; [ "$(shasum -a 256 "$coreMemoryInstaller" | awk '{print $1}')" = 5b06d39c37cf166c70b611e8494e43d1a9b7a47e31c3ccb8aab9217ec634290c ] || { echo "Installer checksum mismatch; nothing was run." >&2; exit 1; }; /bin/sh "$coreMemoryInstaller")
 ```
 
 Windows:
 
 ```powershell
-& { $coreMemoryInstaller = Join-Path ([IO.Path]::GetTempPath()) ("core-memory-" + [Guid]::NewGuid().ToString("N") + ".cmd"); try { Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/jaredrhod/skills/releases/download/core-memory-be6b54e0dd68/install.cmd' -OutFile $coreMemoryInstaller -ErrorAction Stop; if ((Get-FileHash -LiteralPath $coreMemoryInstaller -Algorithm SHA256).Hash -ne '4ed2480a5362a1433a89bb55158482e992e9aa25d51e96d5b7c34963cd3d081d') { throw "Installer checksum mismatch; nothing was run." }; & $coreMemoryInstaller; if ($LASTEXITCODE -ne 0) { throw "The helper or agent session exited with code $LASTEXITCODE. Review any message above." } } finally { Remove-Item -LiteralPath $coreMemoryInstaller -Force -ErrorAction SilentlyContinue } }
+& { $coreMemoryInstaller = Join-Path ([IO.Path]::GetTempPath()) ("core-memory-" + [Guid]::NewGuid().ToString("N") + ".cmd"); try { Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/jaredrhod/skills/releases/download/core-memory-eb1e287fc3c7/install.cmd' -OutFile $coreMemoryInstaller -ErrorAction Stop; if ((Get-FileHash -LiteralPath $coreMemoryInstaller -Algorithm SHA256).Hash -ne '2e310fa01fd725324f10174425698da85249963322243fc577668dac1de53902') { throw "Installer checksum mismatch; nothing was run." }; & $coreMemoryInstaller; if ($LASTEXITCODE -ne 0) { throw "The helper or agent session exited with code $LASTEXITCODE. Review any message above." } } finally { Remove-Item -LiteralPath $coreMemoryInstaller -Force -ErrorAction SilentlyContinue } }
 ```
 
 The command downloads one package, checks that it is the exact one I tested, and opens Claude Code with setup already started. Your AI asks you a few questions, shows you what it is about to change, and builds it. If you close the window halfway, paste the same command again and it picks up where it stopped.

@@ -428,6 +428,17 @@ def _expand(s: str, home: Path) -> Path:
     return Path(s.replace("~", str(home), 1))
 
 
+def _on_disk(p: Path) -> bool:
+    """Whether this path is there. A name the operating system refuses to look up at all --
+    longer than it allows, or spelled in a way it rejects -- is not there either. `exists()`
+    answers False for those on some Python versions and raises on others, and a candidate cut
+    out of a line of prose is exactly where such a name comes from."""
+    try:
+        return p.exists()
+    except (OSError, ValueError):
+        return False
+
+
 def _resolve_candidate(m: str, home: Path):
     """Return the dead path in this match, or None if there is nothing wrong with it.
 
@@ -450,7 +461,7 @@ def _resolve_candidate(m: str, home: Path):
         if not cand:
             continue
         growing.append(cand)
-        if _expand(cand, home).exists():
+        if _on_disk(_expand(cand, home)):
             return None            # some prefix is real: this is a live path plus arguments
     base = growing[0] if growing else None
     if not base:
@@ -459,7 +470,7 @@ def _resolve_candidate(m: str, home: Path):
     # Only flag a dead leaf sitting under a directory that is real. A path whose parent does not
     # exist either is almost always prose describing a layout, not a pointer at this machine.
     parent = real.parent
-    if not parent.exists():
+    if not _on_disk(parent):
         return None
     # A TRUNCATED path is a prefix of something real: "notes/02" is not a dead path, it is
     # "02 - Some Folder" cut off where the regex hit a character it does not carry. Checking the
@@ -787,6 +798,52 @@ def cmd_test() -> int:
             rc = cmd_stale(ns)
         case("stale judges provenance PER LINE: the live second line is caught",
              rc == 1 and buf.getvalue().strip() == "1")
+
+        # A PATH WITH A LONG SENTENCE AFTER IT. The pattern carries on to the end of the line,
+        # so the words after the path become part of a candidate, and past a certain length the
+        # operating system refuses to look the name up at all. That is one more name that is
+        # not there: the dead path at the front of the line is still judged, and so is the
+        # line after it.
+        (root / "long-line.md").write_text(
+            "- **Start:** the skill's own `start` command (see `~/.claude/skills/zz-gone-zz`, kept) \u2014 "
+            + "a loopback flow that checks state and prints nothing secret, " * 6
+            + "kept in case it is ever needed again.\n"
+            "run('~/.claude/skills/yy-gone-yy')\n", encoding="utf-8")
+        ns = type("A", (), {"paths": [str(root / "long-line.md")], "roots": None,
+                            "skip": None, "count_only": True, "show": 6})()
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf), patch.object(Path, "home", return_value=root), patch.dict(globals(), {"STALE_RE": probe}):
+                rc = cmd_stale(ns)
+        except OSError as e:
+            rc = e
+        case("stale reads past a path with a long sentence after it, and still reports both dead paths",
+             rc == 1 and buf.getvalue().strip() == "2")
+
+        # THE SAME REFUSAL, INJECTED into each look-up in turn, so every one is proven on a
+        # system and a Python version that would have answered without raising.
+        looked = Path.exists
+
+        def refusing(self):
+            if len(self.name) > 40:
+                raise OSError("this name is refused")
+            return looked(self)
+
+        def unlistable(self):
+            raise OSError("this folder cannot be listed")
+
+        def judged(m, method, stand_in):
+            try:
+                with patch.object(Path, method, stand_in):
+                    return _resolve_candidate(m, root)
+            except OSError as e:
+                return e
+        case("a candidate the system refuses to look up is not on disk, and the path before it is still judged",
+             judged("~/.claude/skills/zz-gone-zz and " + "w" * 50, "exists", refusing) == "~/.claude/skills/zz-gone-zz")
+        case("a parent folder the system refuses to look up is prose, never a dead path",
+             judged("~/.claude/skills/" + "p" * 50 + "/leaf.py", "exists", refusing) is None)
+        case("a parent folder that cannot be listed is left alone",
+             judged("~/.claude/skills/zz-gone-zz", "iterdir", unlistable) is None)
 
         # BOTH SEPARATOR STYLES, home injected rather than read from this machine: the
         # Windows shape has to be provable from any desk, or the only place it can be found

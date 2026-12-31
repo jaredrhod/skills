@@ -6,8 +6,8 @@ exit /b %errorlevel%
 # CORE_MEMORY_POWERSHELL
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$packageSha = '67f908a0e29d8549d4d977bb4f525c842e22cd24781b190dcd0e1b3dcff9c94b'
-$downloadUrl = if ($env:CORE_MEMORY_DOWNLOAD_URL) { $env:CORE_MEMORY_DOWNLOAD_URL } else { 'https://github.com/jaredrhod/skills/releases/download/core-memory-be6b54e0dd68/core-memory.zip' }
+$packageSha = 'd17bbf9c17340ca3fa043ae3497d5a91e24b550a1436fef0bece36414b099831'
+$downloadUrl = if ($env:CORE_MEMORY_DOWNLOAD_URL) { $env:CORE_MEMORY_DOWNLOAD_URL } else { 'https://github.com/jaredrhod/skills/releases/download/core-memory-eb1e287fc3c7/core-memory.zip' }
 $downloadRoot = if ($env:CORE_MEMORY_DOWNLOAD_ROOT) { $env:CORE_MEMORY_DOWNLOAD_ROOT } else { Join-Path $env:USERPROFILE '.local\share\core-memory\downloads' }
 $work = $null
 $downloadLock = $null
