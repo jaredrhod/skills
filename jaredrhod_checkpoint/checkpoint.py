@@ -2177,8 +2177,14 @@ def cmd_verify(cfg):
                         if item_needs_a_decision(_full(ln, t), _dec_words)]
         if _added is None:
             print("ok    the open-work board was updated in this window")
-            print("      (no item baseline yet, so added items were not checked; the next"
-                  "\n       close records one)")
+            # EVERY soft site must print a NOTE, because the verdict line tells the reader to
+            # go and find one. This branch used to print only the parenthetical above, so a
+            # first run ended with "see the NOTEs above" pointing at nothing -- sending the
+            # reader hunting a missing message at the exact moment they are already puzzled
+            # about why a clean-looking run refused.
+            print("NOTE  no item baseline yet, so added items were not checked for a named"
+                  "\n      need -- the next `close` records one. Nothing is wrong; this check"
+                  "\n      simply has nothing to measure against on a first run.")
             soft += 1
         elif _owners_call:
             print("FAIL  {} item(s) added to the AGENT's board are waiting on a DECISION only the"
@@ -2250,8 +2256,25 @@ def cmd_verify(cfg):
     else:
         print("\n-- THE RULES, on the touched notes only --")
         print(out.rstrip())
+        # THE FIRST RUN HAS NO WINDOW, SO ITS FINDINGS CANNOT BE THIS WINDOW'S WORK.
+        # With no baseline, `since` is 0 and the "window" is the entire history of the notes,
+        # so every note ever written is judged as though this stretch of work produced it.
+        # On a MIGRATED vault that wedges the close outright: a years-old daily note whose
+        # session headings never recorded a clock time is a finding nobody can clear honestly
+        # -- the times are not recoverable, so the only ways to satisfy it are to invent
+        # timestamps or to delete the one real timestamp that exists. And the window only
+        # narrows AFTER a close, which is the thing being refused. Findings are still printed
+        # in full, and the very next run -- measuring a real window -- enforces them normally.
         if _rules().failed(out):
-            ok = False
+            if since <= 0:
+                print("\nNOTE  this is the first run, so the window is the whole history of your"
+                      "\n      notes rather than a stretch of work. The findings above are"
+                      "\n      reported but do not block this close: they are pre-existing, not"
+                      "\n      something this window did. The next run measures a real window"
+                      "\n      and they block normally from then on.")
+                soft += 1
+            else:
+                ok = False
 
     # DID THIS WINDOW CLOSE MORE THAN IT OPENED? It exists because the opposite failure is
     # invisible while it happens: every new entry looks like diligence, each one is
@@ -3189,6 +3212,12 @@ def _suite_rules():
              "rules: the frontmatter reader keeps fields on their own lines"),
             ("=== index: 1" in run_rules(base, ["Area/Unlisted.md"]),
              "rules: a NEW note its index omits is caught when the new note is the one touched"),
+            # THE SENTENCE MUST MATCH THE BEHAVIOUR: it used to promise "reports only" over a
+            # finding that sets ok=False, sending the reader to look for the blocker elsewhere.
+            ("BLOCKS the close" in text and "index" in text.rsplit("findings.", 1)[-1],
+             "rules: the report NAMES the audit that blocks rather than claiming it only reports"),
+            ("This reports only" in rules.render([("lists", "informational", ["a note"])])[1],
+             "rules: a findings set that really is informational still says so"),
         ]
         # a dated folder OUTSIDE the notes root, and the two weights of a second board
         daily = box / "daily"
@@ -3396,11 +3425,83 @@ def _suite_sweep():
     return bad
 
 
+def _suite_first_close():
+    """THE FIRST RUN HAS NO WINDOW, so its rule findings are pre-existing history rather than
+    this window's work, and they must not wedge the close. Tested in BOTH directions, because
+    the defect this fixes is a check that fires once and then cannot be satisfied: with no
+    baseline the findings are printed and reported but do not block, and with a baseline the
+    very same findings block normally."""
+    import shutil
+    import subprocess as _sp
+    import tempfile
+    bad = 0
+    box = Path(tempfile.mkdtemp(prefix="ckpt-first-"))
+    try:
+        notes, live = box / "notes", box / "live"
+        daily = notes / "daily"
+        daily.mkdir(parents=True)
+        live.mkdir()
+        now = datetime.now()
+        # Today's daily note, so the daily-note check itself passes and the only findings
+        # left are rule findings -- which is the exact shape of the real refusal.
+        (daily / (now.strftime("%Y-%m-%d") + ".md")).write_text(
+            "---\nstatus: active\ntype: log\n---\n# today\n\n## Index\n- one\n\n"
+            "## Session 1 - 9:00 AM: work\n\nDone.\n", encoding="utf-8")
+        # A pre-existing note that violates the contract. On a migrated vault this is a
+        # years-old note nobody can fix honestly; here it just has to be a finding.
+        (notes / "Old.md").write_text("# Old\n\nno frontmatter, written long ago\n",
+                                      encoding="utf-8")
+        base = {"notes_root": str(notes), "skills_root": str(box / "skills"),
+                "data_dir": str(box / "state"), "daily_dir": "daily", "daily_subdir": "",
+                "board": "", "flags_path": "", "seal_skill": "", "seal_cmd": "",
+                "standard_skill": "", "content_gate": "", "relocate_skill": "",
+                "outside_roots": [], "frontmatter_values": {"status": ["active"],
+                                                            "type": ["log", "reference"]}}
+        saved = live / "jaredrhod_checkpoint_settings.json"
+        env = dict(os.environ, SKILL_LIVE_DIR=str(live), PYTHONDONTWRITEBYTECODE="1")
+
+        def run(verb):
+            saved.write_text(json.dumps(base), encoding="utf-8")
+            r = _sp.run([sys.executable, str(HERE / "checkpoint.py"), verb], env=env,
+                        capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+            return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+        rc_first, out_first = run("verify")
+        # Now a real baseline, with every note inside the window it measures.
+        mark = time.time() - 600
+        (box / "state").mkdir(parents=True, exist_ok=True)
+        (box / "state" / "last-checkpoint.json").write_text(
+            json.dumps({"at": mark}), encoding="utf-8")
+        rc_second, out_second = run("verify")
+
+        cases = [
+            (rc_first == 0 and "VERIFIED" in out_first,
+             "first close: with no baseline the rule findings do not block the close"),
+            ("=== frontmatter: 1" in out_first,
+             "first close: the findings are still reported in full, never hidden"),
+            ("this is the first run" in out_first,
+             "first close: the run says WHY those findings did not block"),
+            ("see the NOTEs above" in out_first and "NOTE  " in out_first,
+             "first close: a verdict naming NOTEs actually printed one"),
+            (rc_second == 1 and "NOT CLEAN" in out_second,
+             "first close: with a baseline the same findings block normally"),
+        ]
+        for good, why in cases:
+            if good:
+                print("  ok    {}".format(why))
+            else:
+                bad += 1
+                print("  FAIL  {}".format(why))
+    finally:
+        shutil.rmtree(box, ignore_errors=True)
+    return bad
+
+
 def cmd_test(cfg) -> int:
     _RAN[0] = 0
     bad = (_suite_needs() + _suite_blocks() + _suite_added() + _suite_decisions() + _suite_open_lists()
            + _suite_wrong_board() + _suite_daily_name() + _suite_daily_layout() + _suite_atomic_writers()
-           + _suite_rules() + _suite_helpers() + _suite_sweep())
+           + _suite_rules() + _suite_helpers() + _suite_sweep() + _suite_first_close())
     # Derive the total from the cases that ran.
     total = _RAN[0]
     print("{}/{} passed".format(total - bad, total))

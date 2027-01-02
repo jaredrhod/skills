@@ -513,6 +513,18 @@ def render(results, limit=25):
             lines.append("   " + "  ".join(str(x) for x in (r if isinstance(r, tuple) else (r,))))
         if len(rows) > limit:
             lines.append("   ... and {} more (raise --limit to see them)".format(len(rows) - limit))
-    lines.append("\n{} findings. This reports only; every fix is a wording judgement and stays a human's."
-                 .format(total))
+    # THE SENTENCE MUST MATCH THE BEHAVIOUR. It used to say "this reports only" unconditionally,
+    # while every audit outside INFORMATIONAL sets ok=False and blocks the close. A reader who
+    # believes the line goes looking for the real blocker somewhere else -- and the printed
+    # message is the only part most people read, so a message that lies costs more than a
+    # missing one.
+    blocking = sorted({key for key, _label, rows in results
+                       if rows and key not in INFORMATIONAL})
+    if blocking:
+        lines.append("\n{} findings. Every fix is a wording judgement and stays a human's -- but"
+                     "\n{} BLOCKS the close until it reads zero."
+                     .format(total, ", ".join(blocking)))
+    else:
+        lines.append("\n{} findings. This reports only; every fix is a wording judgement and "
+                     "stays a human's.".format(total))
     return total, "\n".join(lines)
